@@ -188,6 +188,7 @@ the supported-configurations page names Milan for N2D with SEV.
 | `common.sh` | every name (project, key, service account, WIF pool and provider, network, VM) and the hardware profile. The image and `deploy.sh` read the same values |
 | `build-image.sh` | builds the image twice from the GCP release runner (`runner-gcp`) and checks that both digests match. Pushes nothing. Writes `build/gcp/runner.digest` |
 | `deploy.sh` | `plan` prints every step with its exact commands. Each step runs only with `CONFIRM=yes`. Also `preflight` (read-only), `verifier-config`, `logs` |
+| `main.tf` | the same resources as `deploy.sh`, declaratively, for Terraform 1.9 or newer ("Terraform" below) |
 
 ## What the image bakes in
 
@@ -528,6 +529,73 @@ its role to a pool's principal set, and every identity that passes any
 provider of the pool would get the key. The project's network, firewall
 rules, registry, key ring and service account stay shared, so `teardown`
 refuses with these set and lists the target's own deletes instead.
+
+## Terraform
+
+`main.tf` makes what the deploy plan's steps 1 to 12 make, with the same
+names, rules and WIF condition. Use it or `deploy.sh`, not both on the same
+resources (or `terraform import` the ones `deploy.sh` made first). The
+image is still built and pushed outside Terraform (`build-image.sh`,
+`deploy.sh image-push`). `scripts/tf-validate.sh` and
+`scripts/gcp-tf-test.sh` check the file with mock providers; no GCP account
+is used.
+
+```sh
+cd platform-gcp/deploy
+terraform init
+terraform plan -out=signer.plan \
+  -var project_id=<gcp-project> -var project_number=<project-number> \
+  -var image_digest="$(cat ../../build/gcp/runner.digest)" \
+  -var operator_ip=<client-public-ipv4> \
+  -var signer_setup_b64="$(base64 -w0 signer-3.bin)" \
+  -var mark_bucket=<mark-bucket>
+terraform apply signer.plan
+terraform output -json verifier_config   # add client_cert and client_key
+terraform output -json setup_values      # what the setup must name
+```
+
+- Defaults: a prod chain (`prod_chain = true`) on `intel-tdx`
+  (`c3-standard-4`, TDX, `GCP_INTEL_TDX`). `hardware = "amd-sev"` needs
+  `prod_chain = false`. `log_redirect` is off.
+- `network_entry = "private"` takes `entry_source_ranges` and/or
+  `entry_source_tags` instead of `operator_ip`, and `enable_cloud_nat = true`
+  for the VM's outbound path (no NAT and no gateway: no trusted time).
+- A second signer next to a running one: `shared_network = true`, and its own
+  `vm_name`, `address_name`, `kms_key`, `wif_pool` and `wif_provider` (and
+  with `create_subnet` / `create_firewall_rules` its own subnet, tag and rule
+  names). The VPC, registry, key ring and service account are only read.
+- `mark_bucket` binds the principal set on an existing bucket. With
+  `create_mark_bucket = true` and `mark_min_lock_days` the bucket is made here
+  (uniform access, no versioning, retention of at least that many days);
+  `mark_retention_locked = true` locks it, which cannot be undone.
+- The setup travels in the `signer-setup` metadata attribute (a sensitive
+  variable, but in the Terraform state in plain text: keep the state
+  private). It holds no secret.
+- Apply waits 90 seconds between the service account's role bindings and the
+  VM, so the first boot does not fail on IAM propagation.
+
+Image upgrade in two applies, with a way back:
+
+1. `-var image_digest=<new> -var prev_image_digest=<running>`: the provider
+   takes both digests, and the VM is replaced to run the new image (a new
+   `tee-image-reference` replaces it, as `vm-delete` and `vm-create` do).
+   To roll back, swap the two values.
+2. Once the new image has run long enough, apply with `image_digest=<new>`
+   alone: the provider takes the new digest only. The VM stays.
+
+The monthly Confidential Space image does not replace the VM (the boot
+image is ignored after creation). Recreate it on purpose with
+`terraform apply -replace=google_compute_instance.signer`.
+
+Teardown: `terraform destroy` refuses, because the key ring, the key and a
+locked bucket have `prevent_destroy` (GCP cannot delete key rings or keys,
+and a locked bucket keeps its objects). Remove them from the state first
+(`terraform state rm google_kms_crypto_key.sealing google_kms_key_ring.signer`,
+and `google_storage_bucket.marks_locked`), then destroy; destroy the key
+version by hand as in "Deploy plan". A deleted WIF pool and provider keep
+their names for 30 days, so a new apply with the same names fails until
+then. For a second signer (`shared_network = true`) destroy removes only its
+own resources.
 
 ## Key release through the principal set
 

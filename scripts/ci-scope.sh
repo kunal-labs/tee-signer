@@ -24,6 +24,12 @@
 #                 scripts/tf-providers.sh, scripts/common.sh (the Terraform
 #                 image) or .github/workflows/ci.yml. 1 also when CI_ALL=1
 #                 and when the diff cannot be made.
+#   CI_GCP_TF=    1: the GCP Terraform checks run (scripts/tf-validate.sh
+#                 gcp, scripts/gcp-tf-test.sh): a file under
+#                 platform-gcp/deploy/ other than *.md changed, or those
+#                 scripts, scripts/tf-providers.sh, scripts/common.sh (the
+#                 Terraform image) or .github/workflows/ci.yml. 1 also when
+#                 CI_ALL=1 and when the diff cannot be made.
 #   CI_DVT=       1: the dvt job runs (make test-dvt: the dvt variant's
 #                 core, link checks and tagged tests): a change to
 #                 signer-core/, tee-signer/ (the dv_share files and their
@@ -51,11 +57,11 @@ RUNNER_MODULES=(tee-signer platform platform-aws platform-azure platform-gcp sig
 # The modules of the gateway that no runner holds.
 GATEWAY_MODULES=(gateway web3signer-api)
 
-# emit <modules> <core> <e2e> <gateway e2e> <tests>; CI_AWS_TF and CI_DVT
-# come from $aws_tf and $dvt
+# emit <modules> <core> <e2e> <gateway e2e> <tests>; CI_AWS_TF, CI_GCP_TF
+# and CI_DVT come from $aws_tf, $gcp_tf and $dvt
 emit() {
-  printf 'CI_MODULES=%s\nFUZZ_MODULES=%s\nCI_CORE=%s\nCI_E2E=%s\nCI_E2E_GATEWAY=%s\nCI_TESTS=%s\nCI_AWS_TF=%s\nCI_DVT=%s\n' \
-    "$1" "$1" "$2" "$3" "$4" "$5" "$aws_tf" "$dvt"
+  printf 'CI_MODULES=%s\nFUZZ_MODULES=%s\nCI_CORE=%s\nCI_E2E=%s\nCI_E2E_GATEWAY=%s\nCI_TESTS=%s\nCI_AWS_TF=%s\nCI_GCP_TF=%s\nCI_DVT=%s\n' \
+    "$1" "$1" "$2" "$3" "$4" "$5" "$aws_tf" "$gcp_tf" "$dvt"
 }
 
 # changed_files [BASE]: the files the change touches; fails when the diff
@@ -104,6 +110,21 @@ aws_tf_changed() {
   return 1
 }
 
+# gcp_tf_changed [BASE]: the change touches the GCP Terraform module or its
+# checks, or the diff cannot be made. BASE as for scripts/affected.sh.
+gcp_tf_changed() {
+  local files f
+  files="$(changed_files "$@")" || return 0
+  while IFS= read -r f; do
+    case "$f" in
+      *.md) ;;
+      platform-gcp/deploy/* | scripts/tf-validate.sh | scripts/gcp-tf-test.sh | scripts/tf-providers.sh | \
+        scripts/common.sh | .github/workflows/ci.yml) return 0 ;;
+    esac
+  done <<<"$files"
+  return 1
+}
+
 event="${GITHUB_EVENT_NAME:-}"
 if [ -n "$event" ] && [ "$event" != pull_request ]; then
   log "ci-scope: event $event: ALL"
@@ -114,6 +135,11 @@ aws_tf=0
 if [ "${CI_ALL:-0}" = 1 ] || aws_tf_changed "$@"; then
   aws_tf=1
   log "ci-scope: the AWS Terraform checks run"
+fi
+gcp_tf=0
+if [ "${CI_ALL:-0}" = 1 ] || gcp_tf_changed "$@"; then
+  gcp_tf=1
+  log "ci-scope: the GCP Terraform checks run"
 fi
 dvt=0
 if [ "${CI_ALL:-0}" = 1 ] || dvt_changed "$@"; then

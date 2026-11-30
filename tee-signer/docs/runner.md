@@ -180,9 +180,10 @@ make release-gate  # the release gate: self-test, tree check, every runner build
 | `generic-images.sh` | `build`: the three generic images (Nitro arm64, Azure with its CCE policy, GCP) and their measurements in `build/generic/fingerprints.txt`; `check`: a build against a recorded list |
 | `make-test-ca.sh` | test PKI for client certificates: root, intermediate, one short-lived client certificate per role |
 | `kms-policy.sh` | PCR3 for a parent role ARN, KMS policy with PCR0/1/2/3, self-test against AWS's PCR3 example |
-| `tf-validate.sh` | `terraform validate` of `platform-aws/deploy/main.tf` in the pinned Terraform image |
+| `tf-validate.sh` | `terraform validate` of `platform-aws/deploy/main.tf`, `platform-aws/deploy/target/main.tf` and `platform-gcp/deploy/main.tf` in the pinned Terraform image (`aws`, `gcp` or both) |
 | `aws-tf-test.sh` | `terraform test` of `platform-aws/deploy/main.tf` with a mock AWS provider: the default names, the name variables, `extra_egress`, `prev_pcrs` |
-| `tf-providers.sh` | the AWS provider of a given version in a folder for `TF_PLUGIN_DIR`, so CI caches it instead of downloading it on every run |
+| `gcp-tf-test.sh` | `terraform test` of `platform-gcp/deploy/main.tf` with mock google and time providers: the hardware profiles, the network entries, the egress rules, the WIF condition and `prev_image_digest`, the self-link limit, a second signer, the mark bucket |
+| `tf-providers.sh` | the AWS, Google and time providers of given versions in a folder for `TF_PLUGIN_DIR`, so CI caches them instead of downloading them on every run |
 | `runner-size.sh` | a table of the Go code each runner build links and its size |
 
 `third_party/`, `build/` and `logs/` are git-ignored.
