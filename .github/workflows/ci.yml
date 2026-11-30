@@ -51,7 +51,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # Sets CI_MODULES, FUZZ_MODULES, CI_CORE, CI_E2E, CI_E2E_GATEWAY, CI_TESTS, CI_AWS_TF and CI_DVT.
+      # Sets CI_MODULES, FUZZ_MODULES, CI_CORE, CI_E2E, CI_E2E_GATEWAY, CI_TESTS, CI_AWS_TF, CI_GCP_TF and CI_DVT.
       - name: scope
         # shell: bash runs with pipefail, so a failing ci-scope.sh fails the step.
         shell: bash
@@ -92,7 +92,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # Sets CI_MODULES, FUZZ_MODULES, CI_CORE, CI_E2E, CI_E2E_GATEWAY, CI_TESTS, CI_AWS_TF and CI_DVT.
+      # Sets CI_MODULES, FUZZ_MODULES, CI_CORE, CI_E2E, CI_E2E_GATEWAY, CI_TESTS, CI_AWS_TF, CI_GCP_TF and CI_DVT.
       - name: scope
         # shell: bash runs with pipefail, so a failing ci-scope.sh fails the step.
         shell: bash
@@ -119,7 +119,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # Sets CI_MODULES, FUZZ_MODULES, CI_CORE, CI_E2E, CI_E2E_GATEWAY, CI_TESTS, CI_AWS_TF and CI_DVT.
+      # Sets CI_MODULES, FUZZ_MODULES, CI_CORE, CI_E2E, CI_E2E_GATEWAY, CI_TESTS, CI_AWS_TF, CI_GCP_TF and CI_DVT.
       - name: scope
         # shell: bash runs with pipefail, so a failing ci-scope.sh fails the step.
         shell: bash
@@ -163,7 +163,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # Sets CI_MODULES, FUZZ_MODULES, CI_CORE, CI_E2E, CI_E2E_GATEWAY, CI_TESTS, CI_AWS_TF and CI_DVT.
+      # Sets CI_MODULES, FUZZ_MODULES, CI_CORE, CI_E2E, CI_E2E_GATEWAY, CI_TESTS, CI_AWS_TF, CI_GCP_TF and CI_DVT.
       - name: scope
         # shell: bash runs with pipefail, so a failing ci-scope.sh fails the step.
         shell: bash
@@ -200,7 +200,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # Sets CI_MODULES, FUZZ_MODULES, CI_CORE, CI_E2E, CI_E2E_GATEWAY, CI_TESTS, CI_AWS_TF and CI_DVT.
+      # Sets CI_MODULES, FUZZ_MODULES, CI_CORE, CI_E2E, CI_E2E_GATEWAY, CI_TESTS, CI_AWS_TF, CI_GCP_TF and CI_DVT.
       - name: scope
         # shell: bash runs with pipefail, so a failing ci-scope.sh fails the step.
         shell: bash
@@ -225,6 +225,48 @@ jobs:
       - if: env.CI_AWS_TF == '1' && steps.tf-providers.outputs.cache-hit != 'true'
         run: bash scripts/tf-providers.sh build/tf-plugins "$TF_AWS_PROVIDER"
       - if: env.CI_AWS_TF == '1'
-        run: TF_PLUGIN_DIR="$PWD/build/tf-plugins" bash scripts/tf-validate.sh
+        run: TF_PLUGIN_DIR="$PWD/build/tf-plugins" bash scripts/tf-validate.sh aws
       - if: env.CI_AWS_TF == '1'
         run: TF_PLUGIN_DIR="$PWD/build/tf-plugins" bash scripts/aws-tf-test.sh
+
+  # terraform validate and terraform test (mock providers) of
+  # platform-gcp/deploy. No GCP account is used.
+  gcp-terraform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # The history, for the diff against the base branch.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Sets CI_MODULES, FUZZ_MODULES, CI_CORE, CI_E2E, CI_E2E_GATEWAY, CI_TESTS, CI_AWS_TF, CI_GCP_TF and CI_DVT.
+      - name: scope
+        # shell: bash runs with pipefail, so a failing ci-scope.sh fails the step.
+        shell: bash
+        run: bash scripts/ci-scope.sh | tee -a "$GITHUB_ENV"
+      - name: no tests
+        if: env.CI_GCP_TF != '1'
+        run: echo "platform-gcp/deploy and its Terraform checks did not change, nothing to test."
+      # main.tf pins no provider version, so terraform init takes the newest.
+      # The cache key is those versions.
+      - name: provider versions
+        if: env.CI_GCP_TF == '1'
+        shell: bash
+        run: |
+          g="$(bash scripts/tf-providers.sh latest google)"
+          t="$(bash scripts/tf-providers.sh latest time)"
+          echo "TF_GOOGLE_PROVIDER=$g" | tee -a "$GITHUB_ENV"
+          echo "TF_TIME_PROVIDER=$t" | tee -a "$GITHUB_ENV"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: tf-providers
+        if: env.CI_GCP_TF == '1'
+        with:
+          path: build/tf-plugins-gcp
+          key: tf-gcp-${{ runner.os }}-${{ runner.arch }}-${{ env.TF_GOOGLE_PROVIDER }}-${{ env.TF_TIME_PROVIDER }}
+      - if: env.CI_GCP_TF == '1' && steps.tf-providers.outputs.cache-hit != 'true'
+        run: bash scripts/tf-providers.sh build/tf-plugins-gcp "google=$TF_GOOGLE_PROVIDER" "time=$TF_TIME_PROVIDER"
+      - if: env.CI_GCP_TF == '1'
+        run: TF_PLUGIN_DIR="$PWD/build/tf-plugins-gcp" bash scripts/tf-validate.sh gcp
+      - if: env.CI_GCP_TF == '1'
+        run: TF_PLUGIN_DIR="$PWD/build/tf-plugins-gcp" bash scripts/gcp-tf-test.sh

@@ -150,6 +150,41 @@ expect scope-aws-tf-script "ALL|1|1|1|1|1" "$(scope aws-tf-script scripts/aws-tf
 expect scope-tf-validate "ALL|1|1|1|1|1" "$(scope tf-validate scripts/tf-validate.sh)"
 expect scope-workflow "ALL|1|1|1|1|1" "$(scope workflow .github/workflows/ci.yml)"
 
+# gcp_tf <case> <file>...: the CI_GCP_TF value ci-scope.sh prints for a
+# change to the files.
+gcp_tf() {
+  local name="$1" f
+  shift
+  git -C "$tmp" checkout -q -b "gcp-tf-$name" main
+  for f in "$@"; do
+    mkdir -p "$tmp/$(dirname "$f")"
+    echo "$name" >>"$tmp/$f"
+  done
+  git -C "$tmp" add -A
+  git -C "$tmp" commit -q -m "$name"
+  (cd "$tmp" && CI_ALL="${CI_ALL:-0}" GITHUB_EVENT_NAME="${GITHUB_EVENT_NAME:-}" bash scripts/ci-scope.sh main 2>/dev/null) |
+    sed -n 's/^CI_GCP_TF=//p'
+  git -C "$tmp" checkout -q main
+}
+# CI_GCP_TF: platform-gcp/deploy/ other than docs, the Terraform scripts and
+# the workflow (scripts/common.sh too, which this test cannot change:
+# ci-scope.sh sources it); not the rest of platform-gcp, and not the AWS module. The
+# AWS checks do not run for the GCP module.
+has scope-gcp-tf "$(scope gcp-tf platform-gcp/deploy/main.tf | tr '|' ' ')" "platform-gcp tee-signer tests 0 1" "ALL"
+expect scope-gcp-tf-aws "0" "$(scope gcp-tf-aws platform-gcp/deploy/main.tf | cut -d'|' -f6)"
+i=0
+for f in platform-gcp/deploy/main.tf platform-gcp/deploy/deploy.sh scripts/gcp-tf-test.sh scripts/tf-validate.sh \
+  scripts/tf-providers.sh .github/workflows/ci.yml; do
+  i=$((i + 1))
+  expect "scope-gcp-tf-$f" 1 "$(gcp_tf "on-$i" "$f")"
+done
+for f in platform-gcp/deploy/README.md platform-gcp/gcp/gcp.go platform-aws/deploy/main.tf scripts/aws-tf-test.sh README.md; do
+  i=$((i + 1))
+  expect "scope-gcp-tf-not-$f" 0 "$(gcp_tf "off-$i" "$f")"
+done
+expect scope-gcp-tf-push 1 "$(GITHUB_EVENT_NAME=push gcp_tf push README.md)"
+expect scope-gcp-tf-ci-all 1 "$(CI_ALL=1 gcp_tf ci-all README.md)"
+
 # dvt <case> <file>...: the CI_DVT value ci-scope.sh prints for a change to
 # the files.
 dvt() {

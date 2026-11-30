@@ -43,7 +43,9 @@ Every commit is signed (GPG or SSH, with a key on your GitHub account).
   On a pull request the `aws-terraform` job runs `scripts/tf-validate.sh`
   and `scripts/aws-tf-test.sh` (a mock provider, no AWS account) only when
   a file under `platform-aws/deploy/` other than docs changes, or those
-  scripts. The `dvt` job (`make test-dvt`) tests the dvt variant beside
+  scripts; the `gcp-terraform` job runs `scripts/tf-validate.sh gcp` and
+  `scripts/gcp-tf-test.sh` (mock providers, no GCP account) the same way
+  for `platform-gcp/deploy/` (`CI_GCP_TF`). The `dvt` job (`make test-dvt`) tests the dvt variant beside
   the other jobs, which build the default variant only; it has work only
   when signer-core, the runner module (`tee-signer/`), signer-protocol,
   the import order, the setup format, the gateway, the signer-admin
